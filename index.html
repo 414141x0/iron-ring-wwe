@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IRON RING — First-Person Pro Wrestling (Three.js WebGPU)</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%2312141a'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23e5b84b' stroke-width='5'/%3E%3Cpolygon points='32,14 37,26 50,26 40,34 44,47 32,39 20,47 24,34 14,26 27,26' fill='%23dc2626'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="Realistic first-person WWE-style pro wrestling fighting game built with Three.js WebGPU and TSL shaders."
+    />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Broadcast Vignette / Hit Overlay (subtle CSS complement to WebGPU TSL post-processing) -->
+      <div id="screen-fx">
+        <div id="damage-flash"></div>
+        <div id="reversal-flash"></div>
+        <div id="speed-lines"></div>
+      </div>
+
+      <!-- Top-Left Technical / Broadcast Live Badge -->
+      <header id="broadcast-bug" class="hud-hidden">
+        <div class="live-pill">
+          <span class="live-dot"></span>
+          <span>MAIN EVENT</span>
+        </div>
+        <div id="renderer-badge" class="tech-badge">WEBGPU</div>
+        <div id="fps-badge" class="tech-badge">60 FPS</div>
+        <div id="match-timer" class="timer-badge">00:00</div>
+      </header>
+
+      <!-- Top-Right Opponent HUD -->
+      <section id="opponent-hud" class="fighter-hud opponent-side hud-hidden" aria-label="Opponent Status">
+        <div class="hud-header-row">
+          <span id="opp-style-tag" class="style-tag">POWERHOUSE</span>
+          <h2 id="opp-name" class="fighter-name">BROCK VANCE</h2>
+        </div>
+        <div class="bar-track health-track">
+          <div id="opp-hp-lag" class="bar-fill hp-lag"></div>
+          <div id="opp-hp-fill" class="bar-fill hp-opp"></div>
+        </div>
+        <div class="sub-bars-row">
+          <div class="bar-track mini-track">
+            <div id="opp-stamina-fill" class="bar-fill stamina-fill"></div>
+          </div>
+          <div class="bar-track mini-track">
+            <div id="opp-momentum-fill" class="bar-fill momentum-fill"></div>
+          </div>
+        </div>
+        <div id="opp-state-pill" class="state-readout">READY</div>
+      </section>
+
+      <!-- Center Dynamic Combat Prompts & Broadcast Callouts -->
+      <div id="center-prompts" class="hud-hidden">
+        <div id="crosshair" aria-hidden="true">
+          <span class="ch-arm ch-l"></span>
+          <span class="ch-dot"></span>
+          <span class="ch-arm ch-r"></span>
+        </div>
+
+        <div id="reversal-prompt" class="action-prompt reversal-prompt hidden">
+          <kbd>F</kbd>
+          <span>REVERSE!</span>
+        </div>
+
+        <div id="context-prompt" class="action-prompt context-prompt hidden">
+          <kbd id="context-key">E</kbd>
+          <span id="context-label">GRAPPLE</span>
+        </div>
+
+        <div id="grapple-wheel" class="grapple-wheel hidden">
+          <div class="grapple-title">COLLAR &amp; ELBOW TIE-UP</div>
+          <div class="grapple-options">
+            <span><kbd>LMB / J</kbd> Knee Strike</span>
+            <span><kbd>RMB / K</kbd> Power Slam</span>
+            <span><kbd>E</kbd> Irish Whip</span>
+          </div>
+        </div>
+
+        <div id="move-callout" class="move-callout hidden"></div>
+
+        <!-- Pin Count Overlay -->
+        <div id="pin-overlay" class="pin-overlay hidden">
+          <div id="pin-count-num" class="pin-count-num">1</div>
+          <div id="pin-status-text" class="pin-status-text">COVERING FOR THE PIN!</div>
+        </div>
+
+        <!-- Player Kickout Minigame -->
+        <div id="kickout-panel" class="kickout-panel hidden">
+          <div class="kickout-title">HIT <kbd>SPACE</kbd> IN THE GOLD ZONE TO KICK OUT!</div>
+          <div class="kickout-track">
+            <div id="kickout-zone" class="kickout-zone"></div>
+            <div id="kickout-cursor" class="kickout-cursor"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom-Left Player HUD -->
+      <section id="player-hud" class="fighter-hud player-side hud-hidden" aria-label="Player Status">
+        <div class="hud-header-row">
+          <h2 class="fighter-name">YOU — CHALLENGER</h2>
+          <span id="match-stars" class="stars-readout">★ 1.5</span>
+        </div>
+        <div class="bar-track health-track">
+          <div id="player-hp-lag" class="bar-fill hp-lag"></div>
+          <div id="player-hp-fill" class="bar-fill hp-player"></div>
+        </div>
+        <div class="sub-bars-row">
+          <div class="bar-group">
+            <span class="bar-label">STAMINA</span>
+            <div class="bar-track mini-track">
+              <div id="player-stamina-fill" class="bar-fill stamina-fill"></div>
+            </div>
+          </div>
+          <div class="bar-group">
+            <span class="bar-label">FINISHER</span>
+            <div class="bar-track mini-track">
+              <div id="player-momentum-fill" class="bar-fill momentum-fill"></div>
+            </div>
+          </div>
+        </div>
+        <div id="finisher-ready-banner" class="finisher-banner hidden">
+          <kbd>R</kbd> FINISHER READY — TITAN CHOKESLAM
+        </div>
+      </section>
+
+      <!-- Bottom-Right Compact Controls Strip -->
+      <aside id="controls-bar" class="controls-bar hud-hidden">
+        <div id="controls-compact" class="controls-compact">
+          <span><kbd>WASD</kbd> Move</span>
+          <span><kbd>LMB/J</kbd> Strike</span>
+          <span><kbd>RMB/K</kbd> Heavy</span>
+          <span><kbd>E</kbd> Grapple</span>
+          <span><kbd>SPACE</kbd> Block</span>
+          <span><kbd>F</kbd> Reverse</span>
+          <span><kbd>R</kbd> Finisher</span>
+          <span><kbd>P</kbd> Pin</span>
+          <button id="btn-toggle-help" class="mini-btn" type="button">Controls (H)</button>
+          <button id="btn-toggle-mute" class="mini-btn" type="button">Audio: ON</button>
+          <button id="btn-pause" class="mini-btn" type="button">Menu</button>
+        </div>
+      </aside>
+
+      <!-- Commentary Lower-Third Ticker -->
+      <div id="commentary-box" class="commentary-box hud-hidden">
+        <span class="comm-badge">RINGSIDE</span>
+        <span id="commentary-text">The bell rings! First-person championship action is underway!</span>
+      </div>
+
+      <!-- Full Controls Help Drawer -->
+      <div id="help-modal" class="modal-backdrop hidden">
+        <div class="modal-card help-card">
+          <div class="modal-head">
+            <h2>RING CONTROLS &amp; WRESTLING MECHANICS</h2>
+            <button id="btn-close-help" class="close-btn" type="button">RESUME [H]</button>
+          </div>
+          <div class="controls-grid">
+            <div class="ctrl-item"><kbd>W A S D</kbd><div><strong>Footwork</strong><span>Move, circle opponent, or charge forward</span></div></div>
+            <div class="ctrl-item"><kbd>Mouse</kbd><div><strong>Head Aim (Optional)</strong><span>Click canvas to look around; soft-lock keeps opponent framed</span></div></div>
+            <div class="ctrl-item"><kbd>LMB / J</kbd><div><strong>3-Hit Strike Combo</strong><span>Jab → Cross → Knife-Edge Chest Chop ("WOO!")</span></div></div>
+            <div class="ctrl-item"><kbd>RMB / K</kbd><div><strong>Heavy Strike / Lariat</strong><span>Guard-breaking haymaker; hold Shift to sprint into a Running Clothesline</span></div></div>
+            <div class="ctrl-item"><kbd>E</kbd><div><strong>Collar &amp; Elbow Grapple</strong><span>Clinch opponent, then press J (Knee), K (Body Slam), or E (Irish Whip into ropes!)</span></div></div>
+            <div class="ctrl-item"><kbd>Hold SPACE / Q</kbd><div><strong>High Guard Block</strong><span>Absorb strikes with forearms (blocks 80% damage)</span></div></div>
+            <div class="ctrl-item"><kbd>F</kbd><div><strong>Timed Reversal</strong><span>Tap during the flashing reversal window to counter and stun opponent</span></div></div>
+            <div class="ctrl-item"><kbd>Shift + A/D</kbd><div><strong>Sidestep Dodge</strong><span>Quick lateral slip out of heavy clotheslines</span></div></div>
+            <div class="ctrl-item"><kbd>R</kbd><div><strong>Finisher (100% Meter)</strong><span>First-person Titan Chokeslam — massive damage &amp; stun</span></div></div>
+            <div class="ctrl-item"><kbd>P</kbd><div><strong>Pin Fall Cover</strong><span>Press near a downed opponent to drop down for the 1-2-3 referee count!</span></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pre-Match Fight Card Menu -->
+      <main id="start-overlay" class="overlay-screen">
+        <div class="fight-card">
+          <div class="card-top-bar">
+            <span class="brand-kicker">CHAMPIONSHIP MAIN EVENT</span>
+            <span id="menu-gpu-status" class="gpu-chip">INITIALIZING WEBGPU...</span>
+          </div>
+          <h1 class="game-title">IRON RING</h1>
+          <p class="game-subtitle">First-Person Pro Wrestling &bull; Three.js WebGPU Arena</p>
+
+          <div class="section-label">SELECT YOUR OPPONENT</div>
+          <div id="opponent-roster" class="roster-grid">
+            <button type="button" class="roster-card active" data-opponent="titan">
+              <div class="roster-head">
+                <span class="roster-name">BROCK VANCE</span>
+                <span class="roster-weight">285 LBS</span>
+              </div>
+              <div class="roster-alias">"THE TITAN" &bull; Heavyweight Powerhouse</div>
+              <div class="roster-stats">
+                <span>PWR 95</span><span>SPD 68</span><span>GRP 92</span>
+              </div>
+            </button>
+            <button type="button" class="roster-card" data-opponent="luchador">
+              <div class="roster-head">
+                <span class="roster-name">RICO VEGA</span>
+                <span class="roster-weight">208 LBS</span>
+              </div>
+              <div class="roster-alias">"EL RELÁMPAGO" &bull; Masked High-Flyer</div>
+              <div class="roster-stats">
+                <span>PWR 74</span><span>SPD 96</span><span>GRP 78</span>
+              </div>
+            </button>
+            <button type="button" class="roster-card" data-opponent="viper">
+              <div class="roster-head">
+                <span class="roster-name">KANE MERCER</span>
+                <span class="roster-weight">245 LBS</span>
+              </div>
+              <div class="roster-alias">"THE VIPER" &bull; Technical Counter-Striker</div>
+              <div class="roster-stats">
+                <span>PWR 84</span><span>SPD 84</span><span>GRP 90</span>
+              </div>
+            </button>
+          </div>
+
+          <div class="difficulty-row">
+            <span class="section-label inline-label">DIFFICULTY</span>
+            <div class="diff-buttons" id="difficulty-selector">
+              <button type="button" class="diff-btn" data-diff="rookie">ROOKIE</button>
+              <button type="button" class="diff-btn active" data-diff="mainevent">MAIN EVENT</button>
+              <button type="button" class="diff-btn" data-diff="legend">HALL OF FAME</button>
+            </div>
+          </div>
+
+          <div class="start-actions">
+            <button id="btn-start-match" class="primary-cta" type="button">
+              STEP INTO THE RING
+            </button>
+          </div>
+
+          <div class="quick-tips">
+            <span><strong>LMB / J</strong> Combo</span>
+            <span><strong>RMB / K</strong> Heavy</span>
+            <span><strong>E</strong> Grapple / Irish Whip</span>
+            <span><strong>F</strong> Reverse</span>
+            <span><strong>R</strong> Finisher</span>
+            <span><strong>P</strong> Pin for 3-Count</span>
+          </div>
+        </div>
+      </main>
+
+      <!-- Post-Match Result Overlay -->
+      <section id="result-overlay" class="overlay-screen hidden">
+        <div class="result-card">
+          <div id="result-kicker" class="brand-kicker">OFFICIAL DECISION — BY PINFALL</div>
+          <h2 id="result-title" class="result-title">NEW CHAMPION!</h2>
+          <div id="result-rating" class="result-stars">★★★★★ 4.8 MATCH RATING</div>
+
+          <div class="stats-grid">
+            <div class="stat-box"><span class="stat-val" id="stat-time">01:42</span><span class="stat-lbl">MATCH TIME</span></div>
+            <div class="stat-box"><span class="stat-val" id="stat-strikes">28</span><span class="stat-lbl">STRIKES LANDED</span></div>
+            <div class="stat-box"><span class="stat-val" id="stat-slams">4</span><span class="stat-lbl">SLAMS &amp; WHIPS</span></div>
+            <div class="stat-box"><span class="stat-val" id="stat-reversals">3</span><span class="stat-lbl">REVERSALS</span></div>
+          </div>
+
+          <div class="result-actions">
+            <button id="btn-rematch" class="primary-cta" type="button">INSTANT REMATCH</button>
+            <button id="btn-change-opp" class="secondary-cta" type="button">FIGHT CARD</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
